@@ -11,11 +11,21 @@ on:
 permissions:
   contents: write
 
+# Solo una actualización a la vez: si llegan dos (por ejemplo, el push del
+# resumen privado y la ejecución manual al mismo tiempo), la segunda espera.
+concurrency:
+  group: tarjetas-perfil
+  cancel-in-progress: false
+
 jobs:
   cards:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # la rama al día, no el commit que disparó la ejecución, por si otra
+          # ejecución guardó cambios mientras esta esperaba
+          ref: ${{ github.ref }}
 
       - uses: actions/setup-python@v5
         with:
@@ -40,4 +50,9 @@ jobs:
           git add assets/*.svg
           git diff --cached --quiet || git add README.md
           git diff --cached --quiet || git commit -m "Actualizar tarjetas del perfil"
-          git push
+          # si main avanzó mientras tanto, ponerse al día y reintentar
+          for i in 1 2 3; do
+            git push && exit 0
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" || { git rebase --abort; exit 1; }
+          done
+          exit 1
